@@ -25,11 +25,60 @@ final DynamicLibrary _dylib = () {
   throw UnsupportedError('Unknown platform: ${Platform.operatingSystem}');
 }();
 
+/// Per-channel mixer controller.
+///
+/// Provides volume and mute controls for each of the 16 synth parts,
+/// plus a global master volume control.
+class Mixer {
+  /// Set volume for a specific channel (0–127, default 100).
+  void setChannelVolume(int channel, int volume) {
+    if (channel < 0 || channel >= MSFA_MAX_PARTS) return;
+    MSFAPlugin.bindings.mixerSetChannelVolumeFFI(
+      channel,
+      volume.clamp(0, 127),
+    );
+  }
+
+  /// Mute/unmute a specific channel.
+  void setChannelMute(int channel, bool muted) {
+    if (channel < 0 || channel >= MSFA_MAX_PARTS) return;
+    MSFAPlugin.bindings.mixerSetChannelMuteFFI(channel, muted ? 1 : 0);
+  }
+
+  /// Set master volume (0–127, default 127).
+  void setMasterVolume(int volume) {
+    MSFAPlugin.bindings.mixerSetMasterVolumeFFI(volume.clamp(0, 127));
+  }
+
+  /// Get current channel volume (returns 0–127).
+  int getChannelVolume(int channel) {
+    if (channel < 0 || channel >= MSFA_MAX_PARTS) return 0;
+    return MSFAPlugin.bindings.mixerGetChannelVolumeFFI(channel);
+  }
+
+  /// Get current channel mute state.
+  bool getChannelMute(int channel) {
+    if (channel < 0 || channel >= MSFA_MAX_PARTS) return false;
+    return MSFAPlugin.bindings.mixerGetChannelMuteFFI(channel) != 0;
+  }
+
+  /// Get current master volume (returns 0–127).
+  int getMasterVolume() {
+    return MSFAPlugin.bindings.mixerGetMasterVolumeFFI();
+  }
+}
+
 class MSFAPlugin implements Finalizable {
   static final _finalizer = NativeFinalizer(_bindings.addresses.shutdownEngine.cast());
 
+  /// The FFI bindings instance.
+  static final bindings = _bindings;
+
   /// Used to prevent double close and usage after close.
   bool _shutdown = false;
+
+  /// Per-channel mixer controller.
+  late final Mixer mixer = Mixer();
 
   Future<bool> init() async {
     final SendPort helperIsolateSendPort = await _helperIsolateSendPort;
@@ -45,20 +94,20 @@ class MSFAPlugin implements Finalizable {
   }
 
   void sendMidi(List<int> list) {
-    Pointer<Uint8> buf = ffi.malloc.allocate(list.length);
+    Pointer<Uint8> buf = ffi.malloc.allocate<Uint8>(list.length);
     for (int i = 0; i < list.length; i++) {
       buf[i] = list[i];
     }
-    _bindings.sendMidi(buf, list.length);
+    bindings.sendMidi(buf.cast(), list.length);
     ffi.malloc.free(buf);
   }
 
   void sendMidiToChannel(int channel, List<int> list) {
-    Pointer<Uint8> buf = ffi.malloc.allocate(list.length);
+    Pointer<Uint8> buf = ffi.malloc.allocate<Uint8>(list.length);
     for (int i = 0; i < list.length; i++) {
       buf[i] = list[i];
     }
-    _bindings.sendMidiToChannel(channel, buf, list.length);
+    bindings.sendMidiToChannel(channel, buf.cast(), list.length);
     ffi.malloc.free(buf);
   }
 

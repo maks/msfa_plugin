@@ -26,6 +26,216 @@ class MsfaPluginBindings {
           lookup)
       : _lookup = lookup;
 
+  /// Mixer initialization
+  void mixerInit(
+    ffi.Pointer<MsfaMixer> mixer,
+  ) {
+    return _mixerInit(
+      mixer,
+    );
+  }
+
+  late final _mixerInitPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<MsfaMixer>)>>(
+          'mixerInit');
+  late final _mixerInit =
+      _mixerInitPtr.asFunction<void Function(ffi.Pointer<MsfaMixer>)>();
+
+  /// Per-channel volume: value 0-127
+  void mixerSetChannelVolume(
+    ffi.Pointer<MsfaMixer> mixer,
+    int channel,
+    int volume,
+  ) {
+    return _mixerSetChannelVolume(
+      mixer,
+      channel,
+      volume,
+    );
+  }
+
+  late final _mixerSetChannelVolumePtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<MsfaMixer>, ffi.Int,
+              ffi.Int)>>('mixerSetChannelVolume');
+  late final _mixerSetChannelVolume = _mixerSetChannelVolumePtr
+      .asFunction<void Function(ffi.Pointer<MsfaMixer>, int, int)>();
+
+  /// Per-channel mute: true = muted
+  void mixerSetChannelMute(
+    ffi.Pointer<MsfaMixer> mixer,
+    int channel,
+    int muted,
+  ) {
+    return _mixerSetChannelMute(
+      mixer,
+      channel,
+      muted,
+    );
+  }
+
+  late final _mixerSetChannelMutePtr = _lookup<
+      ffi.NativeFunction<
+          ffi.Void Function(ffi.Pointer<MsfaMixer>, ffi.Int,
+              ffi.Int)>>('mixerSetChannelMute');
+  late final _mixerSetChannelMute = _mixerSetChannelMutePtr
+      .asFunction<void Function(ffi.Pointer<MsfaMixer>, int, int)>();
+
+  /// Master volume: value 0-127
+  void mixerSetMasterVolume(
+    ffi.Pointer<MsfaMixer> mixer,
+    int volume,
+  ) {
+    return _mixerSetMasterVolume(
+      mixer,
+      volume,
+    );
+  }
+
+  late final _mixerSetMasterVolumePtr = _lookup<
+          ffi
+          .NativeFunction<ffi.Void Function(ffi.Pointer<MsfaMixer>, ffi.Int)>>(
+      'mixerSetMasterVolume');
+  late final _mixerSetMasterVolume = _mixerSetMasterVolumePtr
+      .asFunction<void Function(ffi.Pointer<MsfaMixer>, int)>();
+
+  /// Get current channel volume (for Flutter UI sync)
+  int mixerGetChannelVolume(
+    ffi.Pointer<MsfaMixer> mixer,
+    int channel,
+  ) {
+    return _mixerGetChannelVolume(
+      mixer,
+      channel,
+    );
+  }
+
+  late final _mixerGetChannelVolumePtr = _lookup<
+          ffi
+          .NativeFunction<ffi.Int Function(ffi.Pointer<MsfaMixer>, ffi.Int)>>(
+      'mixerGetChannelVolume');
+  late final _mixerGetChannelVolume = _mixerGetChannelVolumePtr
+      .asFunction<int Function(ffi.Pointer<MsfaMixer>, int)>();
+
+  /// Get current channel mute state
+  int mixerGetChannelMute(
+    ffi.Pointer<MsfaMixer> mixer,
+    int channel,
+  ) {
+    return _mixerGetChannelMute(
+      mixer,
+      channel,
+    );
+  }
+
+  late final _mixerGetChannelMutePtr = _lookup<
+          ffi
+          .NativeFunction<ffi.Int Function(ffi.Pointer<MsfaMixer>, ffi.Int)>>(
+      'mixerGetChannelMute');
+  late final _mixerGetChannelMute = _mixerGetChannelMutePtr
+      .asFunction<int Function(ffi.Pointer<MsfaMixer>, int)>();
+
+  /// Get current master volume
+  int mixerGetMasterVolume(
+    ffi.Pointer<MsfaMixer> mixer,
+  ) {
+    return _mixerGetMasterVolume(
+      mixer,
+    );
+  }
+
+  late final _mixerGetMasterVolumePtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Pointer<MsfaMixer>)>>(
+          'mixerGetMasterVolume');
+  late final _mixerGetMasterVolume = _mixerGetMasterVolumePtr
+      .asFunction<int Function(ffi.Pointer<MsfaMixer>)>();
+
+  /// FFI-exposed mixer setters (no mixer pointer needed — uses global)
+  void mixerSetChannelVolumeFFI(
+    int channel,
+    int volume,
+  ) {
+    return _mixerSetChannelVolumeFFI(
+      channel,
+      volume,
+    );
+  }
+
+  late final _mixerSetChannelVolumeFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int, ffi.Int)>>(
+          'mixerSetChannelVolumeFFI');
+  late final _mixerSetChannelVolumeFFI =
+      _mixerSetChannelVolumeFFIPtr.asFunction<void Function(int, int)>();
+
+  void mixerSetChannelMuteFFI(
+    int channel,
+    int muted,
+  ) {
+    return _mixerSetChannelMuteFFI(
+      channel,
+      muted,
+    );
+  }
+
+  late final _mixerSetChannelMuteFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int, ffi.Int)>>(
+          'mixerSetChannelMuteFFI');
+  late final _mixerSetChannelMuteFFI =
+      _mixerSetChannelMuteFFIPtr.asFunction<void Function(int, int)>();
+
+  void mixerSetMasterVolumeFFI(
+    int volume,
+  ) {
+    return _mixerSetMasterVolumeFFI(
+      volume,
+    );
+  }
+
+  late final _mixerSetMasterVolumeFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Int)>>(
+          'mixerSetMasterVolumeFFI');
+  late final _mixerSetMasterVolumeFFI =
+      _mixerSetMasterVolumeFFIPtr.asFunction<void Function(int)>();
+
+  /// FFI-exposed mixer getters (no mixer pointer needed — uses global)
+  int mixerGetChannelVolumeFFI(
+    int channel,
+  ) {
+    return _mixerGetChannelVolumeFFI(
+      channel,
+    );
+  }
+
+  late final _mixerGetChannelVolumeFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Int)>>(
+          'mixerGetChannelVolumeFFI');
+  late final _mixerGetChannelVolumeFFI =
+      _mixerGetChannelVolumeFFIPtr.asFunction<int Function(int)>();
+
+  int mixerGetChannelMuteFFI(
+    int channel,
+  ) {
+    return _mixerGetChannelMuteFFI(
+      channel,
+    );
+  }
+
+  late final _mixerGetChannelMuteFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function(ffi.Int)>>(
+          'mixerGetChannelMuteFFI');
+  late final _mixerGetChannelMuteFFI =
+      _mixerGetChannelMuteFFIPtr.asFunction<int Function(int)>();
+
+  int mixerGetMasterVolumeFFI() {
+    return _mixerGetMasterVolumeFFI();
+  }
+
+  late final _mixerGetMasterVolumeFFIPtr =
+      _lookup<ffi.NativeFunction<ffi.Int Function()>>(
+          'mixerGetMasterVolumeFFI');
+  late final _mixerGetMasterVolumeFFI =
+      _mixerGetMasterVolumeFFIPtr.asFunction<int Function()>();
+
   int initEngine() {
     return _initEngine();
   }
@@ -43,7 +253,7 @@ class MsfaPluginBindings {
   late final _createSynth = _createSynthPtr.asFunction<void Function()>();
 
   void sendMidi(
-    ffi.Pointer<ffi.Uint8> bytes,
+    ffi.Pointer<ffi.Int> bytes,
     int size,
   ) {
     return _sendMidi(
@@ -53,14 +263,14 @@ class MsfaPluginBindings {
   }
 
   late final _sendMidiPtr = _lookup<
-      ffi.NativeFunction<
-          ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int)>>('sendMidi');
+          ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Int>, ffi.Int)>>(
+      'sendMidi');
   late final _sendMidi =
-      _sendMidiPtr.asFunction<void Function(ffi.Pointer<ffi.Uint8>, int)>();
+      _sendMidiPtr.asFunction<void Function(ffi.Pointer<ffi.Int>, int)>();
 
   void sendMidiToChannel(
     int channel,
-    ffi.Pointer<ffi.Uint8> bytes,
+    ffi.Pointer<ffi.Int> bytes,
     int size,
   ) {
     return _sendMidiToChannel(
@@ -72,10 +282,10 @@ class MsfaPluginBindings {
 
   late final _sendMidiToChannelPtr = _lookup<
       ffi.NativeFunction<
-          ffi.Void Function(ffi.Uint8, ffi.Pointer<ffi.Uint8>,
-              ffi.Int)>>('sendMidiToChannel');
+          ffi.Void Function(
+              ffi.Int, ffi.Pointer<ffi.Int>, ffi.Int)>>('sendMidiToChannel');
   late final _sendMidiToChannel = _sendMidiToChannelPtr
-      .asFunction<void Function(int, ffi.Pointer<ffi.Uint8>, int)>();
+      .asFunction<void Function(int, ffi.Pointer<ffi.Int>, int)>();
 
   void shutdownEngine() {
     return _shutdownEngine();
@@ -103,3 +313,28 @@ abstract class msfa_result {
   static const int MSFA_AUDIO_OPEN_FAILED = -2;
   static const int MSFA_AUDIO_START_FAILED = -2;
 }
+
+typedef MsfaMixer = UnnamedStruct1;
+
+class UnnamedStruct1 extends ffi.Struct {
+  /// 0-127, default 127
+  @ffi.Int()
+  external int master_volume;
+
+  @ffi.Array.multi([16])
+  external ffi.Array<MsfaMixerChannel> channels;
+}
+
+typedef MsfaMixerChannel = UnnamedStruct2;
+
+class UnnamedStruct2 extends ffi.Struct {
+  /// 0-127, default 100
+  @ffi.Int()
+  external int volume;
+
+  /// false = unmuted, default false
+  @ffi.Int()
+  external int muted;
+}
+
+const int MSFA_MAX_PARTS = 16;

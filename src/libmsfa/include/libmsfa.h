@@ -50,6 +50,11 @@ void mixerSetChannelVolumeFFI(uint8_t channel, uint8_t volume);
 void mixerSetChannelMuteFFI(uint8_t channel, bool muted);
 void mixerSetMasterVolumeFFI(uint8_t volume);
 
+// FFI-exposed mixer getters (no mixer pointer needed — uses global)
+uint8_t mixerGetChannelVolumeFFI(uint8_t channel);
+bool mixerGetChannelMuteFFI(uint8_t channel);
+uint8_t mixerGetMasterVolumeFFI();
+
 #ifdef __cplusplus
 extern "C" {
 #endif

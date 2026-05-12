@@ -59,6 +59,19 @@ void mixerSetMasterVolumeFFI(uint8_t volume) {
     mixerSetMasterVolume(&g_mixer, volume);
 }
 
+// FFI getter wrappers
+uint8_t mixerGetChannelVolumeFFI(uint8_t channel) {
+    return mixerGetChannelVolume(&g_mixer, channel);
+}
+
+bool mixerGetChannelMuteFFI(uint8_t channel) {
+    return mixerGetChannelMute(&g_mixer, channel);
+}
+
+uint8_t mixerGetMasterVolumeFFI() {
+    return mixerGetMasterVolume(&g_mixer);
+}
+
 void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount) {
   // Two-pass mixing: accumulate into float buffer, then quantize to int16
   float *floatBuffer = (float *)malloc(frameCount * sizeof(float));
