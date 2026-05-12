@@ -26,6 +26,7 @@
 #include "sawtooth.h"
 
 #include "../include/libmsfa.h"
+#include "mixer.cc"
 
 //for initial onlytesting
 #include "patch.h"
@@ -39,11 +40,37 @@ RingBuffer *ring_buffer;
 SynthUnit *synth_unit;
 ma_device device;
 
+// Global mixer instance (iOS uses single-engine mode)
+static MsfaMixer g_mixer;
+
 void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount) {
-  // Use MSFA frames
-  synth_unit->GetSamples(frameCount, (int16_t *)pOutput);
+  // Two-pass mixing: accumulate into float buffer, then quantize to int16
+  float *floatBuffer = (float *)malloc(frameCount * sizeof(float));
+  float *mixBuffer   = (float *)calloc(frameCount, sizeof(float));
+
+  float master_gain = g_mixer.master_volume / 127.0f;
+
+  if (!g_mixer.channels[0].muted) {
+    float ch_gain = g_mixer.channels[0].volume / 127.0f;
+    synth_unit->GetSamples(frameCount, (int16_t *)floatBuffer);
+    for (int iSample = 0; iSample < frameCount; iSample++) {
+      mixBuffer[iSample] += ((int16_t *)floatBuffer)[iSample] * ch_gain;
+    }
+  }
+
+  // Quantize mix buffer to int16 with master gain and hard clipping
+  for (int iSample = 0; iSample < frameCount; iSample++) {
+    float sample = mixBuffer[iSample] * master_gain;
+    if (sample > 32767.0f) sample = 32767.0f;
+    if (sample < -32768.0f) sample = -32768.0f;
+    ((int16_t *)pOutput)[iSample] = (int16_t)sample;
+  }
+
+  free(floatBuffer);
+  free(mixBuffer);
 
   (void)pInput;
+  (void)pDevice;
 }
 
 msfa_result initEngine() {
@@ -54,6 +81,9 @@ msfa_result initEngine() {
   SynthUnit::Init(sample_rate);
   ring_buffer = new RingBuffer();
   synth_unit = new SynthUnit(ring_buffer);
+
+  // Initialize mixer with default values
+  mixerInit(&g_mixer);
 
 
   deviceConfig = ma_device_config_init(ma_device_type_playback);

@@ -43,21 +43,54 @@ u_short engine_id_count = 0;
 
 ma_device *device;
 
-void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount) {
-  // Use MSFA frames
-  // iterate through all channels and get samples and mix them together
-  int16_t *buffer = (int16_t *)malloc(frameCount * sizeof(int16_t));
-  for (int channel = 0; channel < engine_id_count; channel++) {
-    synth_unit[channel]->GetSamples(frameCount, buffer);
+// Global mixer instance
+static MsfaMixer g_mixer;
 
-    /* Mix the frames together. */
+// FFI wrapper implementations
+void mixerSetChannelVolumeFFI(uint8_t channel, uint8_t volume) {
+    mixerSetChannelVolume(&g_mixer, channel, volume);
+}
+
+void mixerSetChannelMuteFFI(uint8_t channel, bool muted) {
+    mixerSetChannelMute(&g_mixer, channel, muted);
+}
+
+void mixerSetMasterVolumeFFI(uint8_t volume) {
+    mixerSetMasterVolume(&g_mixer, volume);
+}
+
+void data_callback(ma_device *pDevice, void *pOutput, const void *pInput, ma_uint32 frameCount) {
+  // Two-pass mixing: accumulate into float buffer, then quantize to int16
+  float *floatBuffer = (float *)malloc(frameCount * sizeof(float));
+  float *mixBuffer  = (float *)calloc(frameCount, sizeof(float));
+
+  float master_gain = g_mixer.master_volume / 127.0f;
+
+  for (int channel = 0; channel < engine_id_count; channel++) {
+    if (g_mixer.channels[channel].muted) continue;
+
+    float ch_gain = g_mixer.channels[channel].volume / 127.0f;
+
+    synth_unit[channel]->GetSamples(frameCount, (int16_t *)floatBuffer);
+
     for (int iSample = 0; iSample < frameCount; iSample++) {
-      ((int16_t *)pOutput)[iSample] += buffer[iSample];
+      mixBuffer[iSample] += ((int16_t *)floatBuffer)[iSample] * ch_gain;
     }
   }
-  free(buffer);
+
+  // Quantize mix buffer to int16 with master gain and hard clipping
+  for (int iSample = 0; iSample < frameCount; iSample++) {
+    float sample = mixBuffer[iSample] * master_gain;
+    if (sample > 32767.0f) sample = 32767.0f;
+    if (sample < -32768.0f) sample = -32768.0f;
+    ((int16_t *)pOutput)[iSample] = (int16_t)sample;
+  }
+
+  free(floatBuffer);
+  free(mixBuffer);
 
   (void)pInput;
+  (void)pDevice;
 }
 
 msfa_result initEngine() {
@@ -66,6 +99,9 @@ msfa_result initEngine() {
 
   // Init MSFA engine
   createSynth();
+
+  // Initialize mixer with default values
+  mixerInit(&g_mixer);
 
   if (device == nullptr) {
     device = (ma_device *)malloc(sizeof(ma_device));

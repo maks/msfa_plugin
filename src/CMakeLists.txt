@@ -25,6 +25,7 @@ add_library(msfa_plugin SHARED
   libmsfa/src/sawtooth.cc
   libmsfa/src/sin.cc
   libmsfa/src/synth_unit.cc
+  libmsfa/src/mixer.cc
 )
 
 set_target_properties(msfa_plugin PROPERTIES
