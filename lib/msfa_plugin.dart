@@ -229,7 +229,7 @@ class MixerV2 {
 
   /// Reads measured levels and resets the interval accumulators.
   MsfaMeters getMeters() {
-    final ptr = ffi.malloc.allocate<MsfaMetersSnapshot>(1);
+    final ptr = ffi.malloc<MsfaMetersSnapshot>();
     try {
       ptr.ref.size = sizeOf<MsfaMetersSnapshot>();
       final result = _mixerBindings.msfaGetMeters(ptr);
