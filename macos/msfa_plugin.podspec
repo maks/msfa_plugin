@@ -35,7 +35,8 @@ A new Flutter FFI plugin project.
     'Classes/ringbuffer.cc',
     'Classes/sawtooth.cc',
     'Classes/sin.cc',
-    'Classes/synth_unit.cc'   
+    'Classes/synth_unit.cc',
+    'Classes/mixer.cc'
     ]
   s.dependency 'FlutterMacOS'
 

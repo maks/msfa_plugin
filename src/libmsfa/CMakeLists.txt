@@ -30,12 +30,14 @@ add_library(
     src/log2.cc
     src/libmsfa.cc
     src/patch.cc
+    src/limiter.cc
     src/pitchenv.cc
     src/resofilter.cc
     src/ringbuffer.cc
     src/sawtooth.cc
     src/sin.cc
-    src/synth_unit.cc   
+    src/synth_unit.cc
+    src/mixer.cc
 )
 
 set_target_properties(msfa PROPERTIES

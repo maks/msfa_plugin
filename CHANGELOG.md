@@ -1,3 +1,7 @@
+## 1.1.1
+
+* Fix native meter snapshot allocation to prevent heap corruption
+
 ## 1.1.0
 
 * Add support for Android 16kb page alignment

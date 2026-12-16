@@ -19,12 +19,14 @@ add_library(msfa_plugin SHARED
   libmsfa/src/log2.cc
   libmsfa/src/libmsfa.cc
   libmsfa/src/patch.cc
+  libmsfa/src/limiter.cc
   libmsfa/src/pitchenv.cc
   libmsfa/src/resofilter.cc
   libmsfa/src/ringbuffer.cc
   libmsfa/src/sawtooth.cc
   libmsfa/src/sin.cc
   libmsfa/src/synth_unit.cc
+  libmsfa/src/mixer.cc
 )
 
 set_target_properties(msfa_plugin PROPERTIES
@@ -45,3 +47,14 @@ target_link_libraries(
   msfa_plugin
   ${CMAKE_DL_LIBS}
 )
+
+# Offline mixer/limiter tests (no audio device required).
+add_executable(mixer_v2_test
+  libmsfa/test/test_mixer_v2.cc
+  libmsfa/src/mixer.cc
+  libmsfa/src/limiter.cc
+)
+target_include_directories(mixer_v2_test PRIVATE libmsfa/include libmsfa/src)
+
+enable_testing()
+add_test(NAME mixer_v2_test COMMAND mixer_v2_test)
