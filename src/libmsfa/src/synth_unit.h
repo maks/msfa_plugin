@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include <atomic>
+
 #include "controllers.h"
 #include "dx7note.h"
 #include "lfo.h"
@@ -33,8 +35,20 @@ class SynthUnit {
   static void Init(double sample_rate);
 
   explicit SynthUnit(RingBuffer *ring_buffer);
+  ~SynthUnit();
 
   void GetSamples(int n_samples, int16_t *buffer);
+
+  // Wide render path: writes normalized float samples in [-1, 1] for
+  // subthreshold audio, preserving over-range values instead of clamping.
+  // Uses the same sample-accurate rendering and leftover buffering as
+  // GetSamples; the two paths must not be interleaved on one unit.
+  void GetSamplesFloat(int n_samples, float *buffer);
+
+  // Current MIDI controller volume (CC7) and expression (CC11), 0-127.
+  // Updated on the audio thread when control changes are consumed.
+  uint8_t cc7() const { return cc7_.load(std::memory_order_relaxed); }
+  uint8_t cc11() const { return cc11_.load(std::memory_order_relaxed); }
  private:
   void TransferInput();
 
@@ -76,4 +90,11 @@ class SynthUnit {
   // Extra buffering for when GetSamples wants a buffer not a multiple of N
   int16_t extra_buf_[N];
   int extra_buf_size_;
+  float extra_buf_f_[N];
+  int extra_buf_f_size_;
+
+  // Transient MIDI volume controllers, applied by the mixer as
+  // (CC7 / 127) * (CC11 / 127). Kept per part across program changes.
+  std::atomic<uint8_t> cc7_;
+  std::atomic<uint8_t> cc11_;
 };

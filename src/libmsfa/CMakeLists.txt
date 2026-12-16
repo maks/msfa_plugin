@@ -30,6 +30,7 @@ add_library(
     src/log2.cc
     src/libmsfa.cc
     src/patch.cc
+    src/limiter.cc
     src/pitchenv.cc
     src/resofilter.cc
     src/ringbuffer.cc

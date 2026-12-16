@@ -15,14 +15,21 @@ typedef enum
 } msfa_result;
 
 typedef struct {
-    uint8_t volume;       // 0-127, default 100
-    bool    muted;        // false = unmuted, default false
+    volatile uint8_t volume;       // 0-127, default 100
+    volatile bool    muted;        // false = unmuted, default false
 } MsfaMixerChannel;
 
 typedef struct {
-    uint8_t master_volume; // 0-127, default 127
+    volatile uint8_t master_volume; // 0-127, default 127
     MsfaMixerChannel channels[MSFA_MAX_PARTS];
 } MsfaMixer;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+extern MsfaMixer g_mixer;
+extern uint16_t engine_id_count;
 
 // Mixer initialization
 void mixerInit(MsfaMixer *mixer);
@@ -50,15 +57,18 @@ void mixerSetChannelVolumeFFI(uint8_t channel, uint8_t volume);
 void mixerSetChannelMuteFFI(uint8_t channel, bool muted);
 void mixerSetMasterVolumeFFI(uint8_t volume);
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+// FFI-exposed mixer getters (no mixer pointer needed — uses global)
+uint8_t mixerGetChannelVolumeFFI(uint8_t channel);
+int mixerGetChannelMuteFFI(uint8_t channel);
+uint8_t mixerGetMasterVolumeFFI();
+
     msfa_result initEngine();
     void createSynth();
     void sendMidi(const uint8_t *bytes, int size);
     void sendMidiToChannel(uint8_t channel, const uint8_t *bytes, int size);
     void shutdownEngine();
-#ifdef __cplusplus    
+
+#ifdef __cplusplus
 }
 #endif
 

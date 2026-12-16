@@ -47,6 +47,14 @@ char epiano[] = {
 };
 
 void SynthUnit::Init(double sample_rate) {
+  // Shared lookup tables depend only on the sample rate; initialize them
+  // once per rate instead of on every part construction while audio may be
+  // running.
+  static double s_init_sample_rate = 0.0;
+  if (s_init_sample_rate == sample_rate) {
+    return;
+  }
+  s_init_sample_rate = sample_rate;
   Freqlut::init(sample_rate);
   Exp2::init();
   Tanh::init();
@@ -73,6 +81,16 @@ SynthUnit::SynthUnit(RingBuffer *ring_buffer) {
   controllers_.values_[kControllerPitch] = 0x2000;
   sustain_ = false;
   extra_buf_size_ = 0;
+  extra_buf_f_size_ = 0;
+  cc7_.store(127, std::memory_order_relaxed);
+  cc11_.store(127, std::memory_order_relaxed);
+}
+
+SynthUnit::~SynthUnit() {
+  for (int note = 0; note < max_active_notes; ++note) {
+    delete active_note_[note].dx7_note;
+    active_note_[note].dx7_note = nullptr;
+  }
 }
 
 // Transfer as many bytes as possible from ring buffer to input buffer.
@@ -124,9 +142,14 @@ int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
   uint8_t cmd = buf[0];
   uint8_t cmd_type = cmd & 0xf0;
   //LOGI("got %d midi: %02x %02x %02x", buf_size, buf[0], buf[1], buf[2]);
-  if (cmd_type == 0x80 || (cmd_type == 0x90 && buf[2] == 0)) {
-    if (buf_size >= 3) {
-      // note off
+  // Every branch must validate the complete message length before reading
+  // data bytes, including note-on with velocity 0 and pitch bend.
+  if (cmd_type == 0x80 || cmd_type == 0x90) {
+    if (buf_size < 3) {
+      return 0;  // incomplete; wait for more bytes
+    }
+    if (cmd_type == 0x80 || buf[2] == 0) {
+      // note off (note-on with velocity 0 is a note off)
       for (int note = 0; note < max_active_notes; ++note) {
         if (active_note_[note].midi_note == buf[1] && 
             active_note_[note].keydown) {
@@ -140,34 +163,35 @@ int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
       }
       return 3;
     }
-    return 0;
-  } else if (cmd_type == 0x90) {
-    if (buf_size >= 3) {
-      // note on
-      int note_ix = AllocateNote();
-      if (note_ix >= 0) {
-        lfo_.keydown();  // TODO: should only do this if # keys down was 0
-        active_note_[note_ix].midi_note = buf[1];
-        active_note_[note_ix].keydown = true;
-        active_note_[note_ix].sustained = sustain_;
-        active_note_[note_ix].live = true;
-        active_note_[note_ix].dx7_note->init(unpacked_patch_, buf[1], buf[2]);
-      }
-      return 3;
+    // note on
+    int note_ix = AllocateNote();
+    if (note_ix >= 0) {
+      lfo_.keydown();  // TODO: should only do this if # keys down was 0
+      active_note_[note_ix].midi_note = buf[1];
+      active_note_[note_ix].keydown = true;
+      active_note_[note_ix].sustained = sustain_;
+      active_note_[note_ix].live = true;
+      active_note_[note_ix].dx7_note->init(unpacked_patch_, buf[1], buf[2]);
     }
-    return 0;
+    return 3;
   } else if (cmd_type == 0xb0) {
     if (buf_size >= 3) {
       // controller
       // TODO: move more logic into SetController
       int controller = buf[1];
-      int value = buf[2];
+      int value = buf[2] & 0x7f;  // validate 7-bit data
       if (controller == 1) {
         filter_control_[0] = 142365917 + value * 917175;
       } else if (controller == 2) {
         filter_control_[1] = value * 528416;
       } else if (controller == 3) {
         filter_control_[2] = value * 528416;
+      } else if (controller == 7) {
+        // Channel volume: transient, applied by the mixer as CC7/127.
+        cc7_.store((uint8_t)value, std::memory_order_relaxed);
+      } else if (controller == 11) {
+        // Expression: transient, applied by the mixer as CC11/127.
+        cc11_.store((uint8_t)value, std::memory_order_relaxed);
       } else if (controller == 64) {
         sustain_ = value != 0;
         if (!sustain_) {
@@ -176,6 +200,34 @@ int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
               active_note_[note].dx7_note->keyup();
               active_note_[note].sustained = false;
             }
+          }
+        }
+      } else if (controller == 120) {
+        // All Sound Off: silence voices and clear buffered tails now.
+        for (int note = 0; note < max_active_notes; note++) {
+          if (active_note_[note].live) {
+            active_note_[note].dx7_note->keyup();
+            active_note_[note].sustained = false;
+            active_note_[note].keydown = false;
+          }
+        }
+        sustain_ = false;
+        extra_buf_size_ = 0;
+        extra_buf_f_size_ = 0;
+      } else if (controller == 121) {
+        // Reset All Controllers: restore expression; retain channel volume
+        // and the mix settings.
+        cc11_.store(127, std::memory_order_relaxed);
+      } else if (controller == 123) {
+        // All Notes Off: release keys, respecting sustain.
+        for (int note = 0; note < max_active_notes; note++) {
+          if (active_note_[note].keydown) {
+            if (sustain_) {
+              active_note_[note].sustained = true;
+            } else {
+              active_note_[note].dx7_note->keyup();
+            }
+            active_note_[note].keydown = false;
           }
         }
       }
@@ -196,10 +248,13 @@ int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
       return 2;
     }
     return 0;
-  } else if (cmd == 0xe0) {
-    // pitch bend
-    SetController(kControllerPitch, buf[1] | (buf[2] << 7));
-    return 3;
+  } else if (cmd_type == 0xe0) {
+    // pitch bend: decode on masked command so all channels work
+    if (buf_size >= 3) {
+      SetController(kControllerPitch, buf[1] | (buf[2] << 7));
+      return 3;
+    }
+    return 0;
   } else if (cmd == 0xf0) {
     // sysex
     if (buf_size >= 6 && buf[1] == 0x43 && buf[2] == 0x00 && buf[3] == 0x09 &&
@@ -280,4 +335,66 @@ void SynthUnit::GetSamples(int n_samples, int16_t *buffer) {
     }
   }
   extra_buf_size_ = i - n_samples;
+}
+
+// Wide float render path. Same rendering as GetSamples, but writes
+// normalized samples (full scale = 1.0) without clamping, so downstream
+// mixing sees over-range values instead of pre-saturated int16 audio.
+// Must not be interleaved with GetSamples on the same unit.
+void SynthUnit::GetSamplesFloat(int n_samples, float *buffer) {
+  TransferInput();
+  size_t input_offset;
+  for (input_offset = 0; input_offset < input_buffer_index_; ) {
+    int bytes_available = input_buffer_index_ - input_offset;
+    int bytes_consumed = ProcessMidiMessage(input_buffer_ + input_offset,
+        bytes_available);
+    if (bytes_consumed == 0) {
+      break;
+    }
+    input_offset += bytes_consumed;
+  }
+  ConsumeInput(input_offset);
+
+  int i;
+  for (i = 0; i < n_samples && i < extra_buf_f_size_; i++) {
+    buffer[i] = extra_buf_f_[i];
+  }
+  if (extra_buf_f_size_ > n_samples) {
+    for (int j = 0; j < extra_buf_f_size_ - n_samples; j++) {
+      extra_buf_f_[j] = extra_buf_f_[j + n_samples];
+    }
+    extra_buf_f_size_ -= n_samples;
+    return;
+  }
+
+  for (; i < n_samples; i += N) {
+    AlignedBuf<int32_t, N> audiobuf;
+    AlignedBuf<int32_t, N> audiobuf2;
+    for (int j = 0; j < N; ++j) {
+      audiobuf.get()[j] = 0;
+    }
+    int32_t lfovalue = lfo_.getsample();
+    int32_t lfodelay = lfo_.getdelay();
+    for (int note = 0; note < max_active_notes; ++note) {
+      if (active_note_[note].live) {
+        active_note_[note].dx7_note->compute(audiobuf.get(), lfovalue, lfodelay,
+          &controllers_);
+      }
+    }
+    const int32_t *bufs[] = { audiobuf.get() };
+    int32_t *bufs2[] = { audiobuf2.get() };
+    filter_.process(bufs, filter_control_, filter_control_, bufs2);
+    int jmax = n_samples - i;
+    for (int j = 0; j < N; ++j) {
+      // Same scaling as the int16 path (>> 4 then >> 9, i.e. / 2^24) but
+      // without the intermediate saturation, preserving over-range values.
+      float val = (float)(audiobuf2.get()[j] >> 4) / 16777216.0f;
+      if (j < jmax) {
+        buffer[i + j] = val;
+      } else {
+        extra_buf_f_[j - jmax] = val;
+      }
+    }
+  }
+  extra_buf_f_size_ = i - n_samples;
 }

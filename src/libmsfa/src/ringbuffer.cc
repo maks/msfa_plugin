@@ -21,54 +21,72 @@
 #include "ringbuffer.h"
 
 RingBuffer::RingBuffer() {
-  rd_ix_ = 0;
-  wr_ix_ = 0;
+  rd_ix_.store(0, std::memory_order_relaxed);
+  wr_ix_.store(0, std::memory_order_relaxed);
 }
 
 int RingBuffer::BytesAvailable() {
-  return (wr_ix_ - rd_ix_) & (kBufSize - 1);
+  // Producer side: our writes must be visible before the audio thread sees
+  // the updated write index.
+  unsigned int wr_ix = wr_ix_.load(std::memory_order_release);
+  unsigned int rd_ix = rd_ix_.load(std::memory_order_acquire);
+  return (wr_ix - rd_ix) & (kBufSize - 1);
 }
 
 int RingBuffer::WriteBytesAvailable() {
-  return (rd_ix_ - wr_ix_ - 1) & (kBufSize - 1);
+  unsigned int wr_ix = wr_ix_.load(std::memory_order_acquire);
+  unsigned int rd_ix = rd_ix_.load(std::memory_order_relaxed);
+  return (rd_ix - wr_ix - 1) & (kBufSize - 1);
 }
 
 int RingBuffer::Read(int size, uint8_t *bytes) {
-  int rd_ix = rd_ix_;
-  SynthMemoryBarrier();  // read barrier, make sure data is committed before ix
+  // Consumer side (audio thread).
+  unsigned int rd_ix = rd_ix_.load(std::memory_order_relaxed);
+  unsigned int wr_ix = wr_ix_.load(std::memory_order_acquire);
+  unsigned int available = (wr_ix - rd_ix) & (kBufSize - 1);
+  if ((unsigned int)size > available) {
+    size = available;  // defensive; callers normally pre-check
+  }
   unsigned int fragment_size = min((unsigned int)size, kBufSize - rd_ix);
   memcpy(bytes, buf_ + rd_ix, fragment_size);
-  if (size > fragment_size) {
+  if ((unsigned int)size > fragment_size) {
     memcpy(bytes + fragment_size, buf_, size - fragment_size);
   }
-  SynthMemoryBarrier();  // full barrier, make sure read commits before updating
-  rd_ix_ = (rd_ix + size) & (kBufSize - 1);
+  rd_ix_.store((rd_ix + size) & (kBufSize - 1), std::memory_order_release);
   return size;
+}
+
+bool RingBuffer::TryWrite(const uint8_t *bytes, int size) {
+  if (size <= 0 || size > (int)kBufSize - 1) {
+    return false;
+  }
+  unsigned int wr_ix = wr_ix_.load(std::memory_order_relaxed);
+  unsigned int rd_ix = rd_ix_.load(std::memory_order_acquire);
+  unsigned int space_available = (rd_ix - wr_ix - 1) & (kBufSize - 1);
+  if ((unsigned int)size > space_available) {
+    return false;
+  }
+  unsigned int fragment_size = min((unsigned int)size, kBufSize - wr_ix);
+  memcpy(buf_ + wr_ix, bytes, fragment_size);
+  if ((unsigned int)size > fragment_size) {
+    memcpy(buf_, bytes + fragment_size, size - fragment_size);
+  }
+  wr_ix_.store((wr_ix + size) & (kBufSize - 1), std::memory_order_release);
+  return true;
 }
 
 void RingBuffer::Write(const uint8_t *bytes, int size) {
   unsigned int remaining = (unsigned int)size;
   while (remaining > 0) {
-    int rd_ix = rd_ix_;
-    int wr_ix = wr_ix_;
-    unsigned int space_available = (rd_ix - wr_ix - 1) & (kBufSize - 1);
-    if (space_available == 0) {
+    if (TryWrite(bytes + (size - remaining), remaining)) {
+      remaining = 0;
+    } else {
+      // Never sleep on the UI thread in the new engine path; this legacy
+      // entry point yields briefly and retries.
       struct timespec sleepTime;
       sleepTime.tv_sec = 0;
       sleepTime.tv_nsec = 1000000;
       nanosleep(&sleepTime, NULL);
-    } else {
-      unsigned int wr_size = min(remaining, space_available);
-      unsigned int fragment_size = min(wr_size, kBufSize - wr_ix);
-      memcpy(buf_ + wr_ix, bytes, fragment_size);
-      if (wr_size > fragment_size) {
-        memcpy(buf_, bytes + fragment_size, wr_size - fragment_size);
-      }
-      SynthMemoryBarrier();  // write barrier, make sure data commits
-      wr_ix_ = (wr_ix + wr_size) & (kBufSize - 1);
-      remaining -= wr_size;
-      bytes += wr_size;
     }
   }
 }
-

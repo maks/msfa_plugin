@@ -17,6 +17,16 @@
 #ifndef SYNTH_RINGBUFFER_H_
 #define SYNTH_RINGBUFFER_H_
 
+#include <atomic>
+#include <stdint.h>
+
+/*
+ * Single-producer / single-consumer byte ring.
+ *
+ * The write index is only touched by the producer thread (UI/FFI) and the
+ * read index only by the audio thread. Both use atomics with acquire/release
+ * ordering so committed bytes are visible before the index update.
+ */
 class RingBuffer {
  public:
   RingBuffer();
@@ -31,14 +41,19 @@ class RingBuffer {
   // size <= a previous value of BytesAvailable().
   int Read(int size, uint8_t *bytes);
 
+  // Admits a whole message only if the buffer has room for it; never
+  // blocks. Returns true when the message was fully queued, false (with
+  // the buffer untouched) otherwise.
+  bool TryWrite(const uint8_t *bytes, int size);
+
   // Writes bytes into the buffer. If the buffer is full, the method will
-  // block until space is available.
+  // block until space is available. Prefer TryWrite on the UI thread.
   void Write(const uint8_t *bytes, int size);
  private:
   static const unsigned int kBufSize = 65536;
   uint8_t buf_[kBufSize];
-  volatile unsigned int rd_ix_;
-  volatile unsigned int wr_ix_;
+  std::atomic<unsigned int> rd_ix_;
+  std::atomic<unsigned int> wr_ix_;
 };
 
 #endif  // SYNTH_RINGBUFFER_H_
