@@ -45,9 +45,16 @@ std::atomic<int> instant_pending{1};  // snap gains on next audio block
 struct Ramp {
   float from = 0.0f;
   float to = 0.0f;
+  float block_progress = 1.0f;
   float progress = 1.0f;  // 0..1 within the ramp time constant
 
   float value() const { return from + (to - from) * progress; }
+
+  void advance(float amount) {
+    block_progress = progress;
+    progress = fminf(1.0f, progress + amount);
+  }
+
 };
 
 Ramp part_ramp[MSFA_MAX_PARTS];
@@ -354,14 +361,14 @@ void msfaMixerRuntimeReset(void) {
   for (int i = 0; i < MSFA_MAX_PARTS; i++) {
     float target = TargetGain(i);
     part_ramp[i].from = part_ramp[i].to = target;
-    part_ramp[i].progress = 1.0f;
+    part_ramp[i].block_progress = part_ramp[i].progress = 1.0f;
     cc_ramp[i].from = cc_ramp[i].to = 1.0f;
-    cc_ramp[i].progress = 1.0f;
+    cc_ramp[i].block_progress = cc_ramp[i].progress = 1.0f;
     cc_seen7[i] = 127;
     cc_seen11[i] = 127;
   }
   master_ramp.from = master_ramp.to = TargetMaster();
-  master_ramp.progress = 1.0f;
+  master_ramp.block_progress = master_ramp.progress = 1.0f;
   instant_pending.store(0, std::memory_order_relaxed);
 }
 
@@ -372,12 +379,12 @@ void msfaMixerUpdateGains(int n_frames) {
     for (int i = 0; i < MSFA_MAX_PARTS; i++) {
       float target = TargetGain(i);
       part_ramp[i].from = part_ramp[i].to = target;
-      part_ramp[i].progress = 1.0f;
+      part_ramp[i].block_progress = part_ramp[i].progress = 1.0f;
       cc_ramp[i].from = cc_ramp[i].to = 1.0f;
-      cc_ramp[i].progress = 1.0f;
+      cc_ramp[i].block_progress = cc_ramp[i].progress = 1.0f;
     }
     master_ramp.from = master_ramp.to = TargetMaster();
-    master_ramp.progress = 1.0f;
+    master_ramp.block_progress = master_ramp.progress = 1.0f;
     return;
   }
   for (int i = 0; i < MSFA_MAX_PARTS; i++) {
@@ -388,10 +395,7 @@ void msfaMixerUpdateGains(int n_frames) {
       ramp.to = target;
       ramp.progress = 0.0f;
     }
-    ramp.progress += advance;
-    if (ramp.progress > 1.0f) {
-      ramp.progress = 1.0f;
-    }
+    ramp.advance(advance);
   }
   float mtarget = TargetMaster();
   if (mtarget != master_ramp.to) {
@@ -399,10 +403,7 @@ void msfaMixerUpdateGains(int n_frames) {
     master_ramp.to = mtarget;
     master_ramp.progress = 0.0f;
   }
-  master_ramp.progress += advance;
-  if (master_ramp.progress > 1.0f) {
-    master_ramp.progress = 1.0f;
-  }
+  master_ramp.advance(advance);
 }
 
 // Begins/advances the CC factor ramp for one part after its MIDI has been
@@ -420,14 +421,23 @@ void msfaMixerUpdateCc(int channel, uint8_t cc7, uint8_t cc11, int n_frames) {
     ramp.to = target;
     ramp.progress = 0.0f;
   }
-  ramp.progress += (float)n_frames * ramp_step_per_sample;
-  if (ramp.progress > 1.0f) {
-    ramp.progress = 1.0f;
-  }
+  ramp.advance((float)n_frames * ramp_step_per_sample);
 }
 
 float msfaMixerRampStepPerSample(void) {
   return ramp_step_per_sample;
+}
+
+float msfaMixerPartProgress(int channel) {
+  return part_ramp[channel].block_progress;
+}
+
+float msfaMixerCcProgress(int channel) {
+  return cc_ramp[channel].block_progress;
+}
+
+float msfaMixerMasterProgress(void) {
+  return master_ramp.block_progress;
 }
 
 float msfaMixerPartGainFrom(int channel) {

@@ -67,10 +67,6 @@ void data_callback(ma_device *pDevice, void *pOutput, const void *pInput,
   int16_t *out = (int16_t *)pOutput;
   unsigned int offset = 0;
 
-  // Ramps advance once per callback; per-sample interpolation happens in
-  // the loops below so mid-ramp retargeting stays smooth.
-  msfaMixerUpdateGains((int)frameCount);
-
   const float step = msfaMixerRampStepPerSample();
 
   while (offset < frameCount) {
@@ -79,10 +75,13 @@ void data_callback(ma_device *pDevice, void *pOutput, const void *pInput,
       n = kMaxChunkFrames;
     }
 
+    // Advance each ramp for this chunk, retaining its starting progress.
+    msfaMixerUpdateGains(n);
     memset(g_mix_scratch, 0, n * sizeof(float));
 
     const float m_from = msfaMixerMasterGainFrom();
     const float m_to = msfaMixerMasterGainTo();
+    const float m_progress = msfaMixerMasterProgress();
 
     for (int channel = 0; channel < (int)engine_id_count; channel++) {
       // Always render every part, including muted ones: GetSamples is also
@@ -96,15 +95,16 @@ void data_callback(ma_device *pDevice, void *pOutput, const void *pInput,
       const float g_to = msfaMixerPartGainTo(channel);
       const float cc_from = msfaMixerCcFrom(channel);
       const float cc_to = msfaMixerCcTo(channel);
+      const float g_progress = msfaMixerPartProgress(channel);
+      const float cc_progress = msfaMixerCcProgress(channel);
 
       float peak = 0.0f;
       for (int i = 0; i < n; i++) {
-        float t = (float)i * step;
-        if (t > 1.0f) {
-          t = 1.0f;
-        }
-        float gain = (g_from + (g_to - g_from) * t) *
-                     (cc_from + (cc_to - cc_from) * t);
+        const float advance = (float)i * step;
+        const float g_t = fminf(1.0f, g_progress + advance);
+        const float cc_t = fminf(1.0f, cc_progress + advance);
+        float gain = (g_from + (g_to - g_from) * g_t) *
+                     (cc_from + (cc_to - cc_from) * cc_t);
         float s = g_part_scratch[i] * gain;
         g_mix_scratch[i] += s;
         float a = fabsf(s);
@@ -119,10 +119,7 @@ void data_callback(ma_device *pDevice, void *pOutput, const void *pInput,
     // pre-protection peak.
     float pre_master_peak = 0.0f;
     for (int i = 0; i < n; i++) {
-      float t = (float)i * step;
-      if (t > 1.0f) {
-        t = 1.0f;
-      }
+      float t = fminf(1.0f, m_progress + (float)i * step);
       float master = m_from + (m_to - m_from) * t;
       float s = g_mix_scratch[i] * master;
       g_mix_scratch[i] = s;

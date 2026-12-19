@@ -34,6 +34,11 @@ extern "C" {
 /* Per-sample progress increment for ~5 ms ramps. */
 float msfaMixerRampStepPerSample(void);
 
+/* Progress at the start of the current render block. */
+float msfaMixerPartProgress(int channel);
+float msfaMixerCcProgress(int channel);
+float msfaMixerMasterProgress(void);
+
 /* Ramp endpoints for per-sample interpolation in the render loop. */
 float msfaMixerPartGainFrom(int channel);
 float msfaMixerPartGainTo(int channel);
